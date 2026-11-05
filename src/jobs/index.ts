@@ -7,7 +7,7 @@ import { sql } from "drizzle-orm";
 import logger from "../utils/logger";
 import { checkAndTriggerQuotaWarning } from "../services/alert-service";
 
-console.log("👷 Analytics background worker is active...");
+logger.info("👷 Analytics background worker is active...");
 await db.execute(sql`SELECT 1`);
 logger.info("✓ Database connected successfully");
 
@@ -57,7 +57,7 @@ analyticsWorker.on("failed", (job, err) => {
   console.error(`❌ Job ${job?.id} logging failure:`, err.message);
 });
 
-console.log("👷 Alert webhook worker is active...");
+logger.info("👷 Alert webhook worker is active...");
 
 const webhookRepo = new WebhookRepository(db);
 
@@ -120,7 +120,7 @@ webhookWorker.on("failed", (job, err) => {
   });
 });
 
-console.log("👷 Alert check worker is active...");
+logger.info("👷 Alert check worker is active...");
 
 const alertCheckWorker = new Worker(
   "alert-check",

@@ -50,8 +50,8 @@ async function startServer() {
 
     logger.info(`🚀 RateLimitr running on http://${HOST}:${PORT}`);
     logger.info(`📡 Environment: ${config.server.env}`);
-    logger.info(`📚 API Docs: http://${HOST}:${PORT}/docs`);
-    logger.info(`🔌 WebSocket: ws://${HOST}:${PORT}/ws`);
+    logger.info(`📚 API Docs: http://localhost:${PORT}/docs`);
+    logger.info(`🔌 WebSocket: ws://localhost:${PORT}/ws`);
   } catch (error) {
     logger.error(
       `💀 Fatal: Failed to start server ${error instanceof Error ? error : String(error)}`,

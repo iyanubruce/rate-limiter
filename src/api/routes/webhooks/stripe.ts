@@ -15,7 +15,40 @@ const stripeWebhookRoutes: FastifyPluginAsync = async (fastify) => {
     payload.on("error", (err) => done(err));
   });
 
-  fastify.post("/", async (request, reply) => {
+  fastify.post(
+    "/",
+    {
+      schema: {
+        tags: ["webhooks"],
+        summary: "Receive Stripe webhook events",
+        description:
+          "Handles Stripe events such as checkout.session.completed. Requires a valid stripe-signature header.",
+        headers: {
+          type: "object",
+          properties: {
+            "stripe-signature": {
+              type: "string",
+              description: "Stripe webhook signature",
+            },
+          },
+        },
+        response: {
+          200: {
+            type: "object",
+            properties: { received: { type: "boolean" } },
+            required: ["received"],
+          },
+          400: { $ref: "errors#/$defs/badRequest" },
+          401: {
+            type: "object",
+            properties: { error: { type: "string" } },
+            required: ["error"],
+          },
+          500: { $ref: "errors#/$defs/internalServerError" },
+        },
+      },
+    },
+    async (request, reply) => {
     try {
       const sig = request.headers["stripe-signature"] as string;
       if (!sig) {

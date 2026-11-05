@@ -7,11 +7,11 @@ import type { ServerWebSocket } from "bun";
 import type { WebSocketData } from "./websocket/native";
 import buildApp from "./helpers/server";
 
-export function createBunServer(
+export async function createBunServer(
   redisClient: RedisClient,
   dbClient: DatabaseClient,
 ) {
-  const app = buildApp(redisClient, dbClient);
+  const app = await buildApp(redisClient, dbClient);
 
   return Bun.serve({
     port: config.server.port ?? 3000,
@@ -36,6 +36,11 @@ export function createBunServer(
         const headers = Object.fromEntries(req.headers);
         delete headers["content-length"];
 
+        if (url.pathname.startsWith("/docs")) {
+          delete headers["if-none-match"];
+          delete headers["if-modified-since"];
+        }
+
         const payload = req.body
           ? Buffer.from(await req.arrayBuffer())
           : undefined;
@@ -48,7 +53,7 @@ export function createBunServer(
           payload,
         });
 
-        return new Response(injected.payload, {
+        return new Response(injected.rawPayload, {
           status: injected.statusCode,
           headers: injected.headers as Record<string, string>,
         });

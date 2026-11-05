@@ -5,24 +5,24 @@ import { alerts, webhooks } from "../../database/models";
 import { eq, and, desc } from "drizzle-orm";
 import type { FastifyReply, FastifyRequest } from "fastify";
 import { ResourceNotFoundError } from "../../error";
+import {
+  listAlertsSchema,
+  createAlertSchema,
+  updateAlertSchema,
+  deleteAlertSchema,
+  listV1WebhooksSchema,
+  createV1WebhookSchema,
+  updateV1WebhookSchema,
+  deleteV1WebhookSchema,
+  testV1WebhookSchema,
+} from "../validations/alerts";
 
 const alertsRoutes: FastifyPluginAsync = async (fastify) => {
   fastify.addHook("preHandler", validateAccessToken);
 
   fastify.get(
     "/v1/alerts",
-    {
-      schema: {
-        querystring: {
-          type: "object",
-          properties: {
-            limit: { type: "integer", minimum: 1, maximum: 100, default: 50 },
-            offset: { type: "integer", minimum: 0, default: 0 },
-            isActive: { type: "boolean" },
-          },
-        },
-      },
-    },
+    { schema: listAlertsSchema },
     async (request: FastifyRequest, reply: FastifyReply) => {
       const user = request.user;
       if (!user) {
@@ -56,33 +56,7 @@ const alertsRoutes: FastifyPluginAsync = async (fastify) => {
 
   fastify.post(
     "/v1/alerts",
-    {
-      schema: {
-        body: {
-          type: "object",
-          required: ["name", "channel", "type", "threshold"],
-          properties: {
-            name: { type: "string", minLength: 1, maxLength: 255 },
-            channel: {
-              type: "string",
-              enum: ["email", "webhook", "slack", "discord"],
-            },
-            type: {
-              type: "string",
-              enum: [
-                "quota_warning",
-                "rate_limit_exceeded",
-                "api_key_expiring",
-                "error_rate_spike",
-              ],
-            },
-            threshold: { type: "integer", minimum: 1, maximum: 100 },
-            config: { type: "object" },
-            isActive: { type: "boolean", default: true },
-          },
-        },
-      },
-    },
+    { schema: createAlertSchema },
     async (request: FastifyRequest, reply: FastifyReply) => {
       const user = request.user;
       if (!user) {
@@ -123,37 +97,7 @@ const alertsRoutes: FastifyPluginAsync = async (fastify) => {
 
   fastify.put(
     "/v1/alerts/:alertId",
-    {
-      schema: {
-        params: {
-          type: "object",
-          required: ["alertId"],
-          properties: { alertId: { type: "integer" } },
-        },
-        body: {
-          type: "object",
-          properties: {
-            name: { type: "string", minLength: 1, maxLength: 255 },
-            channel: {
-              type: "string",
-              enum: ["email", "webhook", "slack", "discord"],
-            },
-            type: {
-              type: "string",
-              enum: [
-                "quota_warning",
-                "rate_limit_exceeded",
-                "api_key_expiring",
-                "error_rate_spike",
-              ],
-            },
-            threshold: { type: "integer", minimum: 1, maximum: 100 },
-            config: { type: "object" },
-            isActive: { type: "boolean" },
-          },
-        },
-      },
-    },
+    { schema: updateAlertSchema },
     async (request: FastifyRequest, reply: FastifyReply) => {
       const user = request.user;
       if (!user) {
@@ -195,15 +139,7 @@ const alertsRoutes: FastifyPluginAsync = async (fastify) => {
 
   fastify.delete(
     "/v1/alerts/:alertId",
-    {
-      schema: {
-        params: {
-          type: "object",
-          required: ["alertId"],
-          properties: { alertId: { type: "integer" } },
-        },
-      },
-    },
+    { schema: deleteAlertSchema },
     async (request: FastifyRequest, reply: FastifyReply) => {
       const user = request.user;
       if (!user) {
@@ -232,18 +168,7 @@ const alertsRoutes: FastifyPluginAsync = async (fastify) => {
 
   fastify.get(
     "/v1/webhooks",
-    {
-      schema: {
-        querystring: {
-          type: "object",
-          properties: {
-            limit: { type: "integer", minimum: 1, maximum: 100, default: 50 },
-            offset: { type: "integer", minimum: 0, default: 0 },
-            isActive: { type: "boolean" },
-          },
-        },
-      },
-    },
+    { schema: listV1WebhooksSchema },
     async (request: FastifyRequest, reply: FastifyReply) => {
       const userId = request.user?.id;
       if (!userId) {
@@ -277,34 +202,7 @@ const alertsRoutes: FastifyPluginAsync = async (fastify) => {
 
   fastify.post(
     "/v1/webhooks",
-    {
-      schema: {
-        body: {
-          type: "object",
-          required: ["url", "events"],
-          properties: {
-            url: { type: "string", format: "uri", maxLength: 500 },
-            events: {
-              type: "array",
-              items: {
-                type: "string",
-                enum: [
-                  "quota_warning",
-                  "rate_limit_exceeded",
-                  "api_key_expiring",
-                  "error_rate_spike",
-                  "strategy_changed",
-                ],
-              },
-              minItems: 1,
-            },
-            secret: { type: "string", maxLength: 255 },
-            headers: { type: "object" },
-            isActive: { type: "boolean", default: true },
-          },
-        },
-      },
-    },
+    { schema: createV1WebhookSchema },
     async (request: FastifyRequest, reply: FastifyReply) => {
       const userId = request.user?.id;
       if (!userId) {
@@ -337,28 +235,7 @@ const alertsRoutes: FastifyPluginAsync = async (fastify) => {
 
   fastify.put(
     "/v1/webhooks/:webhookId",
-    {
-      schema: {
-        params: {
-          type: "object",
-          required: ["webhookId"],
-          properties: { webhookId: { type: "integer" } },
-        },
-        body: {
-          type: "object",
-          properties: {
-            url: { type: "string", format: "uri", maxLength: 500 },
-            events: {
-              type: "array",
-              items: { type: "string" },
-            },
-            secret: { type: "string", maxLength: 255 },
-            headers: { type: "object" },
-            isActive: { type: "boolean" },
-          },
-        },
-      },
-    },
+    { schema: updateV1WebhookSchema },
     async (request: FastifyRequest, reply: FastifyReply) => {
       const userId = request.user?.id;
       if (!userId) {
@@ -392,15 +269,7 @@ const alertsRoutes: FastifyPluginAsync = async (fastify) => {
 
   fastify.delete(
     "/v1/webhooks/:webhookId",
-    {
-      schema: {
-        params: {
-          type: "object",
-          required: ["webhookId"],
-          properties: { webhookId: { type: "integer" } },
-        },
-      },
-    },
+    { schema: deleteV1WebhookSchema },
     async (request: FastifyRequest, reply: FastifyReply) => {
       const userId = request.user?.id;
       if (!userId) {
@@ -428,15 +297,7 @@ const alertsRoutes: FastifyPluginAsync = async (fastify) => {
 
   fastify.post(
     "/v1/webhooks/:webhookId/test",
-    {
-      schema: {
-        params: {
-          type: "object",
-          required: ["webhookId"],
-          properties: { webhookId: { type: "integer" } },
-        },
-      },
-    },
+    { schema: testV1WebhookSchema },
     async (request: FastifyRequest, reply: FastifyReply) => {
       const userId = request.user?.id;
       if (!userId) {

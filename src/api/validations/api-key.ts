@@ -1,73 +1,47 @@
 import type { FastifySchema } from "fastify";
-
-export const apiKeyBaseSchema = {
-  properties: {
-    keyId: { type: "integer" },
-    name: { type: "string", minLength: 3, maxLength: 100 },
-    description: { type: "string", maxLength: 255 },
-    keyPrefix: { type: "string" },
-    scopes: { type: "array", items: { type: "string" } },
-    rateLimitOverride: {
-      type: "object",
-      properties: {
-        requestsPerSecond: { type: "integer", minimum: 1, maximum: 10000 },
-        burstSize: { type: "integer", minimum: 1 },
-      },
-    },
-    expiresAt: { type: ["string", "null"], format: "date-time" },
-    lastUsedAt: { type: ["string", "null"], format: "date-time" },
-    isActive: { type: "boolean" },
-    createdAt: { type: "string", format: "date-time" },
-    updatedAt: { type: "string", format: "date-time" },
-    revokedAt: { type: ["string", "null"], format: "date-time" },
-  },
-};
+import {
+  apiKeySchema,
+  bearerAuth,
+  errorResponses,
+  paginationSchema,
+} from "./common";
 
 export const listKeysSchema: FastifySchema = {
+  tags: ["api-keys"],
+  summary: "List API keys for the current user",
+  security: bearerAuth,
   querystring: {
     type: "object",
     additionalProperties: false,
     properties: {
       limit: { type: "integer", default: 20, minimum: 1, maximum: 100 },
-      offset: { type: "integer", default: 0, minimum: 0 },
+      page: { type: "integer", default: 1, minimum: 1 },
       status: {
         type: "string",
         enum: ["active", "revoked", "all"],
         default: "active",
       },
-      search: { type: "string", maxLength: 50 }, // Search by name/description
+      search: { type: "string", maxLength: 50, description: "Search by name" },
     },
   },
-  // response: {
-  //   200: {
-  //     type: "object",
-  //     required: ["keys", "pagination"],
-  //     properties: {
-  //       keys: {
-  //         type: "array",
-  //         items: {
-  //           type: "object",
-  //           properties: {
-  //             ...apiKeyBaseSchema.properties,
-  //           },
-  //         },
-  //       },
-  //       pagination: {
-  //         type: "object",
-  //         required: ["total", "limit", "offset", "hasMore"],
-  //         properties: {
-  //           total: { type: "integer" },
-  //           limit: { type: "integer" },
-  //           offset: { type: "integer" },
-  //           hasMore: { type: "boolean" },
-  //         },
-  //       },
-  //     },
-  //   },
-  // },
+  response: {
+    200: {
+      type: "object",
+      required: ["keys", "pagination"],
+      properties: {
+        keys: { type: "array", items: apiKeySchema },
+        pagination: paginationSchema,
+      },
+    },
+    403: errorResponses[403],
+    500: errorResponses[500],
+  },
 };
 
 export const createKeySchema: FastifySchema = {
+  tags: ["api-keys"],
+  summary: "Create a new API key",
+  security: bearerAuth,
   body: {
     type: "object",
     required: ["name"],
@@ -75,6 +49,12 @@ export const createKeySchema: FastifySchema = {
     properties: {
       name: { type: "string", minLength: 3, maxLength: 100 },
       description: { type: "string", maxLength: 255 },
+      keyPrefix: {
+        type: "string",
+        maxLength: 12,
+        default: "sk_live_",
+        description: "Prefix prepended to the generated key",
+      },
       scopes: {
         type: "array",
         items: { type: "string", enum: ["read", "write", "admin"] },
@@ -85,7 +65,7 @@ export const createKeySchema: FastifySchema = {
         properties: {
           requestsPerSecond: { type: "integer", minimum: 1, maximum: 10000 },
           burstSize: { type: "integer", minimum: 1 },
-          windowMs: { type: "integer", minimum: 1000 }, // Custom time window in ms
+          windowMs: { type: "integer", minimum: 1000 },
           strategy: {
             type: "string",
             enum: ["token-bucket", "sliding-window", "fixed-window"],
@@ -103,9 +83,13 @@ export const createKeySchema: FastifySchema = {
           },
         },
       },
-      priority: { type: "integer", minimum: 0 }, // Evaluation order for multiple overrides
       expiresAt: { type: "string", format: "date-time" },
-      meta: { type: "object", additionalProperties: true }, // For extensibility
+      ipAllowlist: {
+        type: "array",
+        items: { type: "string" },
+        description: "IP addresses/CIDRs allowed to use this key",
+      },
+      metadata: { type: "object", additionalProperties: true },
     },
   },
   response: {
@@ -116,16 +100,30 @@ export const createKeySchema: FastifySchema = {
           type: "string",
           description: "⚠️ Store this securely - it won't be shown again",
         },
-        ...apiKeyBaseSchema.properties,
+        keyId: { type: "integer" },
+        name: { type: "string" },
+        description: { type: ["string", "null"] },
+        scopes: { type: ["array", "null"], items: { type: "string" } },
+        rateLimitOverride: {
+          type: ["object", "null"],
+          additionalProperties: true,
+        },
+        expiresAt: { type: ["string", "null"], format: "date-time" },
+        createdAt: { type: "string", format: "date-time" },
+        isActive: { type: "boolean" },
       },
-      required: ["apiKey", "keyId", "name", "createdAt"],
+      required: ["apiKey", "keyId", "name", "createdAt", "isActive"],
     },
-    400: { $ref: "errors#/$defs/badRequest" },
-    409: { $ref: "errors#/$defs/conflict" }, // Duplicate name
+    400: errorResponses[400],
+    403: errorResponses[403],
+    409: errorResponses[409],
   },
 };
 
 export const updateKeySchema: FastifySchema = {
+  tags: ["api-keys"],
+  summary: "Update an API key",
+  security: bearerAuth,
   params: {
     type: "object",
     required: ["keyId"],
@@ -161,13 +159,17 @@ export const updateKeySchema: FastifySchema = {
     ],
   },
   response: {
-    200: { type: "object", properties: { ...apiKeyBaseSchema.properties } },
-    404: { $ref: "errors#/$defs/notFound" },
-    403: { $ref: "errors#/$defs/forbidden" }, // Key belongs to another tenant
+    200: apiKeySchema,
+    400: errorResponses[400],
+    403: errorResponses[403],
+    404: errorResponses[404],
   },
 };
 
 export const deleteKeySchema: FastifySchema = {
+  tags: ["api-keys"],
+  summary: "Delete an API key",
+  security: bearerAuth,
   params: {
     type: "object",
     required: ["keyId"],
@@ -180,16 +182,25 @@ export const deleteKeySchema: FastifySchema = {
         success: { type: "boolean" },
         message: { type: "string" },
       },
+      required: ["success", "message"],
     },
-    404: { $ref: "errors#/$defs/notFound" },
-    403: { $ref: "errors#/$defs/forbidden" },
+    403: errorResponses[403],
+    404: errorResponses[404],
   },
 };
 
 export const getKeySchema: FastifySchema = {
+  tags: ["api-keys"],
+  summary: "Get an API key by ID",
+  security: bearerAuth,
   params: {
     type: "object",
     required: ["keyId"],
     properties: { keyId: { type: "integer" } },
+  },
+  response: {
+    200: apiKeySchema,
+    403: errorResponses[403],
+    404: errorResponses[404],
   },
 };

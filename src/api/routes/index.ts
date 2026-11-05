@@ -15,7 +15,8 @@ export async function registerRoutes(app: FastifyInstance) {
     "/",
     {
       schema: {
-        description: "API information",
+        summary: "API information",
+        description: "Service metadata and links",
         tags: ["info"],
         response: {
           200: {

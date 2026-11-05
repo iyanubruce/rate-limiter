@@ -39,8 +39,8 @@ export async function listKeys(data: ListKeysInterface, userId: number) {
     keys: safeKeys,
     pagination: {
       total: count,
-      limit: data.limit,
-      page: data.page ?? 1,
+      limit: queryOptions.limit,
+      page: queryOptions.page,
       hasMore,
       nextPage: hasMore ? queryOptions.page + 1 : null,
       totalPages,

@@ -55,17 +55,30 @@ export async function registerPlugins(app: FastifyInstance) {
           "Production-grade distributed rate limiting service with real-time analytics and multi-tenant support",
         version: "1.0.0",
       },
-      host: `${config.server.host}:${config.server.port}`,
-      schemes: ["http", "https"],
+      schemes: config.server.env === "production" ? ["https"] : ["http"],
       consumes: ["application/json"],
       produces: ["application/json"],
       tags: [
+        { name: "info", description: "Service metadata" },
         { name: "health", description: "Health check endpoints" },
-        { name: "rate-limit", description: "Rate limiting operations" },
+        { name: "auth", description: "Registration, login and token refresh" },
+        { name: "api-keys", description: "API key management" },
         { name: "analytics", description: "Analytics and reporting" },
-        { name: "tenants", description: "Tenant management" },
+        { name: "tenants", description: "Tenant and billing management" },
+        { name: "webhooks", description: "Webhook configuration" },
+        { name: "alerts", description: "Alert configuration" },
+        {
+          name: "ai-analytics",
+          description: "Natural-language analytics queries",
+        },
       ],
       securityDefinitions: {
+        bearerAuth: {
+          type: "apiKey",
+          name: "Authorization",
+          in: "header",
+          description: "Bearer JWT, e.g. `Bearer <token>`",
+        },
         apiKey: {
           type: "apiKey",
           name: "X-API-Key",
@@ -82,6 +95,8 @@ export async function registerPlugins(app: FastifyInstance) {
       deepLinking: true,
     },
     staticCSP: true,
+    transformStaticCSP: (header) =>
+      header.replace(/upgrade-insecure-requests;?/g, ""),
   });
 
   logger.info("✓ Plugins registered");

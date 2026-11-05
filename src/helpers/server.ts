@@ -6,7 +6,7 @@ import ErrorHandler from "../error/errorHandler";
 import { registerPlugins } from "../plugins";
 import logger from "../utils/logger";
 import Fastify from "fastify";
-export default function buildApp(
+export default async function buildApp(
   redisClient: RedisClient,
   dbClient: DatabaseClient,
 ) {
@@ -28,9 +28,6 @@ export default function buildApp(
 
   app.decorate("redis", redisClient);
   app.decorate("dbClient", dbClient);
-
-  registerPlugins(app);
-  registerRoutes(app);
 
   app.setErrorHandler((error, request, reply) => {
     const isCustomError = error instanceof ErrorHandler;
@@ -71,6 +68,9 @@ export default function buildApp(
       path: request.url,
     });
   });
+
+  await registerPlugins(app);
+  await registerRoutes(app);
 
   return app;
 }

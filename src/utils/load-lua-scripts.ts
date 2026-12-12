@@ -1,3 +1,4 @@
+import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -8,19 +9,15 @@ const luaDirPath = join(__dirname, "..", "lua");
 export async function loadLuaScript(filename: string): Promise<string> {
   const fullPath = join(luaDirPath, filename);
 
-  const file = Bun.file(fullPath);
-
-  const exists = await file.exists();
-
-  if (!exists) {
+  try {
+    return await readFile(fullPath, "utf8");
+  } catch {
     throw new Error(
-      `Bun.file says no: ${fullPath}\n` +
+      `Unable to read Lua script: ${fullPath}\n` +
         `CWD: ${process.cwd()}\n` +
         `Module dir: ${__dirname}`,
     );
   }
-
-  return await file.text();
 }
 export async function loadAllLuaScripts(): Promise<Record<string, string>> {
   const fixedWindowScript = await loadLuaScript("fixed-window.lua");

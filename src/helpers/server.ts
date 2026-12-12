@@ -11,16 +11,19 @@ export default async function buildApp(
   dbClient: DatabaseClient,
 ) {
   const app = Fastify({
-    logger: {
-      transport: {
-        target: "pino-pretty",
-        options: {
-          colorize: true,
-          translateTime: "HH:MM:ss",
-          ignore: "pid,hostname",
-        },
-      },
-    },
+    logger:
+      config.server.env === "test"
+        ? false
+        : {
+            transport: {
+              target: "pino-pretty",
+              options: {
+                colorize: true,
+                translateTime: "HH:MM:ss",
+                ignore: "pid,hostname",
+              },
+            },
+          },
     trustProxy: true,
     disableRequestLogging: false,
     requestIdHeader: "x-request-id",
@@ -32,7 +35,9 @@ export default async function buildApp(
   app.setErrorHandler((error, request, reply) => {
     const isCustomError = error instanceof ErrorHandler;
     const baseError = error as Error;
-    const statusCode = isCustomError ? error.getHttpCode() : 500;
+    const statusCode = isCustomError
+      ? error.getHttpCode()
+      : ((error as { statusCode?: number }).statusCode ?? 500);
     const message = isCustomError
       ? error.message
       : config.server.env === "development"

@@ -4,7 +4,8 @@
 
 RateLimitr is a multi-tenant rate limiting platform that gives you full control over how your API is consumed. Four strategies, plan-based pricing with Stripe billing, real-time analytics on TimescaleDB, and live metrics over WebSocket. Built for SaaS companies that need to throttle, monitor, and bill for API usage at scale.
 
-Backend repository → [github.com/iyanubruce/rate-limiter](https://github.com/iyanubruce/rate-limiter)
+- **Backend repository** → [github.com/iyanubruce/rate-limiter](https://github.com/iyanubruce/rate-limiter)
+- **Frontend repository** → [github.com/iyanubruce/RateLimiter-Frontend](https://github.com/iyanubruce/RateLimiter-Frontend)
 
 ---
 
@@ -17,11 +18,14 @@ Backend repository → [github.com/iyanubruce/rate-limiter](https://github.com/i
 - [Rate Limiting Strategies](#rate-limiting-strategies)
 - [WebSocket Stream](#websocket-stream)
 - [Analytics](#analytics)
+- [AI Analytics Assistant](#ai-analytics-assistant)
+- [Alerts & Webhooks](#alerts--webhooks)
 - [Billing](#billing)
 - [Rate Limit Headers](#rate-limit-headers)
 - [Error Codes](#error-codes)
 - [Environment Variables](#environment-variables)
 - [Scripts](#scripts)
+- [Architecture](#architecture)
 
 ---
 
@@ -29,7 +33,7 @@ Backend repository → [github.com/iyanubruce/rate-limiter](https://github.com/i
 
 Sign up at `https://yourapp.com/auth/register` and you'll receive a **tenant ID** and can create your first **API key** from the dashboard.
 
-Every API request uses your API key in the `x-api-key` header. All rate limits and analytics are scoped to your tenant.
+Rate limit check requests and WebSocket authentication use your API key in the `x-api-key` header. Admin API requests use the JWT bearer token returned by register/login. All rate limits and analytics are scoped to your tenant.
 
 **Quick start:**
 
@@ -53,9 +57,9 @@ The Admin API uses JWT bearer tokens for authentication.
 
 | Method | Endpoint | Description |
 |--------|----------|-------------|
-| POST | `/auth/register` | Create account. Body: `{ email, password, firstName, lastName, organizationName, organizationEmail }` |
-| POST | `/auth/login` | Login. Body: `{ email, password }`. Returns `{ token, user }` |
-| POST | `/auth/refresh` | Refresh JWT. Body: `{ refreshToken }` |
+| POST | `/auth/register` | Create account. Body: `{ email, password, firstName, lastName, organizationName, organizationEmail }`. Returns `{ user, token }` |
+| POST | `/auth/login` | Login. Body: `{ email, password }`. Returns `{ user, token }` |
+| POST | `/auth/refresh` | Refresh JWT. Body: `{ token }`. Returns `{ token, expiresIn }` |
 Include the token in all authenticated requests:
 
 ```
@@ -72,11 +76,11 @@ Create and manage API keys from the dashboard or programmatically. Keys are the 
 
 | Method | Endpoint | Description |
 |--------|----------|-------------|
-| POST | `/api-keys/keys` | Create a key. Body: `{ name, scopes?, rateLimitOverride?, expiresAt? }` |
-| GET | `/api-keys/keys` | List keys. Query: `?limit&offset&status&search` |
+| POST | `/api-keys/keys` | Create a key. Body: `{ name, scopes?, rateLimitOverride?, expiresAt?, description?, keyPrefix?, ipAllowlist?, metadata? }` |
+| GET | `/api-keys/keys` | List keys. Query: `?limit&page&status&search` (`status`: `active`, `revoked`, or `all`) |
 | GET | `/api-keys/keys/:keyId` | Get a single key |
-| PATCH | `/api-keys/keys/:keyId` | Update key name, scopes, or rate limit override |
-| DELETE | `/api-keys/keys/:keyId` | Revoke a key |
+| PATCH | `/api-keys/keys/:keyId` | Update key name, description, scopes, or rate limit override |
+| DELETE | `/api-keys/keys/:keyId` | Delete a key (removes it from the database and clears its Redis cache entry) |
 
 **Scopes:** `read`, `write`, `admin`
 
@@ -97,10 +101,10 @@ The full API key value (`sk_live_...`) is returned once on creation. Store it se
 
 ## Rate Limit Check
 
-The traffic service processes rate limit decisions. This is the endpoint your application calls on every request.
+The traffic service processes rate limit decisions on its own port (`TRAFFIC_PORT`, default `3001`). This is the endpoint your application calls on every request.
 
 ```
-POST https://api.yourapp.com/v1/check
+POST https://api.yourapp.com/api/v1/check
 Headers:
   x-api-key: <your_api_key>
   Content-Type: application/json
@@ -145,8 +149,8 @@ Headers:
 **cURL example:**
 
 ```bash
-curl -X POST https://api.yourapp.com/v1/check \
-  -H "x-api-key: rl_key_abc123def456" \
+curl -X POST https://api.yourapp.com/api/v1/check \
+  -H "x-api-key: sk_live_abc123def456" \
   -H "Content-Type: application/json" \
   -d '{"tenantId":"org_xxx","identifier":"user:123","endpoint":"/api/users","method":"GET"}'
 ```
@@ -154,10 +158,10 @@ curl -X POST https://api.yourapp.com/v1/check \
 **JavaScript example:**
 
 ```javascript
-const response = await fetch("https://api.yourapp.com/v1/check", {
+const response = await fetch("https://api.yourapp.com/api/v1/check", {
   method: "POST",
   headers: {
-    "x-api-key": "rl_key_abc123def456",
+    "x-api-key": "sk_live_abc123def456",
     "Content-Type": "application/json",
   },
   body: JSON.stringify({
@@ -185,8 +189,8 @@ if (response.status === 429) {
 import requests
 
 response = requests.post(
-    "https://api.yourapp.com/v1/check",
-    headers={"x-api-key": "rl_key_abc123def456"},
+    "https://api.yourapp.com/api/v1/check",
+    headers={"x-api-key": "sk_live_abc123def456"},
     json={
         "tenantId": "org_xxx",
         "identifier": "user:123",
@@ -241,7 +245,7 @@ wss://api.yourapp.com/ws
 2. **Authenticate** — send your API key
 
 ```json
-{ "type": "authenticate", "apiKey": "rl_key_abc123def456" }
+{ "type": "authenticate", "apiKey": "sk_live_abc123def456" }
 ```
 
 Response: `{ "type": "authenticated", "timestamp": 1718000000 }`
@@ -302,7 +306,7 @@ ws.onmessage = (event) => {
 };
 
 ws.onopen = () => {
-  ws.send(JSON.stringify({ type: "authenticate", apiKey: "rl_key_abc123def456" }));
+  ws.send(JSON.stringify({ type: "authenticate", apiKey: "sk_live_abc123def456" }));
   ws.send(JSON.stringify({ type: "subscribe", channels: ["events", "metrics"] }));
 };
 ```
@@ -313,15 +317,14 @@ ws.onopen = () => {
 
 Every rate limit check is queued via BullMQ and stored in a TimescaleDB hypertable. Query usage patterns, blocked requests, and traffic trends.
 
-All analytics endpoints require JWT auth and accept common query parameters:
+All analytics endpoints require JWT auth. Results are scoped to the tenant in your token. Common query parameters:
 
 | Parameter | Type | Description |
 |-----------|------|-------------|
-| `startDate` | string | ISO date — start of range (default: 24h ago) |
-| `endDate` | string | ISO date — end of range (default: now) |
-| `tenantId` | string | Your tenant ID |
-| `limit` | integer | Results per page |
-| `offset` | integer | Pagination offset |
+| `startDate` | string | Date (`YYYY-MM-DD`) — start of range (default: 24h ago) |
+| `endDate` | string | Date (`YYYY-MM-DD`) — end of range (default: now) |
+| `limit` | integer | Results per page (on endpoints that return lists) |
+| `offset` | integer | Pagination offset (on `/analytics/events`) |
 
 | Method | Endpoint | Returns |
 |--------|----------|---------|
@@ -336,13 +339,59 @@ All analytics endpoints require JWT auth and accept common query parameters:
 
 ---
 
+## AI Analytics Assistant
+
+Ask a natural-language question about your traffic and get an answer backed by your tenant's analytics data. The assistant uses tool calling (Groq) to select and run the appropriate analytics queries, then summarizes the results.
+
+| Method | Endpoint | Description |
+|--------|----------|-------------|
+| POST | `/ai/analytics` | Body: `{ question }` (1–500 chars). Requires JWT auth. Returns `{ answer, data }` |
+
+**Example:**
+
+```bash
+curl -X POST https://yourapp.com/ai/analytics \
+  -H "Authorization: Bearer <your_jwt_token>" \
+  -H "Content-Type: application/json" \
+  -d '{"question":"What were my most blocked endpoints last week?"}'
+```
+
+Requires `GROQ_API_KEY`. The model can be configured with `AI_MODEL` (default: `openai/gpt-oss-120b`).
+
+---
+
+## Alerts & Webhooks
+
+All routes below require JWT auth.
+
+**Alerts** (`channel`: `email`, `webhook`, `slack`, `discord`; `type`: `quota_warning`, `rate_limit_exceeded`, `api_key_expiring`, `error_rate_spike`):
+
+| Method | Endpoint | Description |
+|--------|----------|-------------|
+| GET | `/v1/alerts` | List alerts for the current tenant. Query: `?limit&offset&isActive` |
+| POST | `/v1/alerts` | Create an alert. Body: `{ name, channel, type, threshold, config?, isActive? }` |
+| PUT | `/v1/alerts/:alertId` | Update an alert |
+| DELETE | `/v1/alerts/:alertId` | Delete an alert |
+
+**Webhooks** (`events`: `quota_warning`, `rate_limit_exceeded`, `api_key_expiring`, `error_rate_spike`, `strategy_changed`):
+
+| Method | Endpoint | Description |
+|--------|----------|-------------|
+| GET | `/v1/webhooks` | List webhooks. Query: `?limit&offset&isActive` |
+| POST | `/v1/webhooks` | Create a webhook. Body: `{ url, events, secret?, headers?, isActive? }` |
+| PUT | `/v1/webhooks/:webhookId` | Update a webhook |
+| DELETE | `/v1/webhooks/:webhookId` | Delete a webhook |
+| POST | `/v1/webhooks/:webhookId/test` | Send a test payload to the webhook URL |
+
+---
+
 ## Billing
 
 Upgrade your plan via Stripe Checkout.
 
 | Method | Endpoint | Description |
 |--------|----------|-------------|
-| POST | `/tenants/upgrade` | Body: `{ plan: "pro" | "enterprise" }`. Returns `{ url }` — redirect to Stripe |
+| POST | `/tenants/upgrade` | Body: `{ plan: "pro" | "enterprise" }`. Returns `{ url, sessionId }` — redirect to Stripe |
 
 **Plan tiers:**
 
@@ -352,20 +401,21 @@ Upgrade your plan via Stripe Checkout.
 | Pro | `fixed_window`, `token_bucket`, `leaky_bucket` | $29/month |
 | Enterprise | All four strategies | Custom |
 
-After successful Stripe payment, the webhook handler (`POST /webhooks/stripe`) updates your plan and invalidates the Redis cache so new limits apply immediately.
+After successful Stripe payment, the webhook handler (`POST /webhooks/stripe/`) updates your plan and invalidates the Redis cache so new limits apply immediately.
 
 ---
 
 ## Rate Limit Headers
 
-Every check response includes these headers:
+Check responses include these headers:
 
 | Header | Description |
 |--------|-------------|
 | `X-RateLimit-Limit` | Max requests in the current window |
 | `X-RateLimit-Remaining` | Requests remaining in this window |
-| `X-RateLimit-Reset` | Unix timestamp when the window resets |
 | `Retry-After` | Seconds to wait (only on 429 responses) |
+
+The reset time is returned as `resetAt` in the JSON response body.
 
 ---
 
@@ -374,8 +424,8 @@ Every check response includes these headers:
 | Code | Meaning |
 |------|---------|
 | 400 | Invalid request — check your body fields |
-| 401 | Bad or missing API key — verify your `x-api-key` header |
-| 403 | Forbidden — the key belongs to another tenant |
+| 401 | Bad, missing, or revoked API key, or the key belongs to another tenant |
+| 403 | Forbidden — invalid or insufficient credentials on protected admin endpoints |
 | 404 | Resource not found |
 | 429 | Rate limit exceeded — use `Retry-After` to back off |
 
@@ -386,16 +436,33 @@ Every check response includes these headers:
 | Variable | Default | Description |
 |----------|---------|-------------|
 | `PORT` | 3000 | Admin API port |
+| `HOST` | 0.0.0.0 | Admin API bind host |
+| `NODE_ENV` | development | Environment (`development`, `production`, `staging`, `test`) |
+| `CORS_ORIGINS` | * | Allowed CORS origins |
 | `TRAFFIC_PORT` | 3001 | Traffic service port |
-| `DB_HOST` / `DB_PORT` | localhost / 5432 | PostgreSQL |
-| `DB_NAME` / `DB_USER` / `DB_PASSWORD` | ratelimitr | Database credentials |
-| `REDIS_HOST` / `REDIS_PORT` | localhost / 6379 | Redis |
+| `DB_HOST` / `DB_PORT` | localhost / 5432 | PostgreSQL host and port |
+| `DB_NAME` / `DB_USER` / `DB_PASSWORD` | ratelimitr / iyanuoluwa / mySecretPassword | Database credentials |
+| `DB_MAX` / `DB_IDLE_TIMEOUT_MILLIS` / `DB_CONNECTION_TIMEOUT_MILLIS` | 20 / 30000 / 2000 | Connection pool settings |
+| `REDIS_HOST` / `REDIS_PORT` | localhost / 6379 | Redis host and port |
+| `REDIS_PASSWORD` / `REDIS_DB` | — / 0 | Redis password and database index |
 | `JWT_SECRET` | secret | JWT signing key |
+| `JWT_EXPIRES_IN` | 3600 | JWT lifetime in seconds |
+| `DEFAULT_STRATEGY` | token_bucket | Default rate-limiting strategy |
+| `DEFAULT_QUOTA` | 1000 | Default request quota |
+| `DEFAULT_WINDOW` | 60 | Default window length in seconds |
+| `CIRCUIT_BREAKER_THRESHOLD` / `CIRCUIT_BREAKER_TIMEOUT` | 5 / 60000 | Circuit breaker failure threshold and reset timeout (ms) |
 | `STRIPE_SECRET_KEY` | — | Stripe API key |
 | `STRIPE_WEBHOOK_SECRET` | — | Stripe webhook signing secret |
-| `STRIPE_PRICE_PRO` | — | Stripe price ID for Pro plan |
+| `STRIPE_PRICE_PRO` | pro | Stripe price ID for Pro plan |
 | `STRIPE_PRICE_ENTERPRISE` | — | Stripe price ID for Enterprise plan |
+| `STRIPE_SUCCESS_URL` / `STRIPE_CANCEL_URL` | https://example.com/success / https://example.com/cancel | Stripe Checkout redirect URLs |
+| `QUOTA_WARNING_THRESHOLD` | 80 | Remaining-quota percentage that triggers a warning alert |
+| `GROQ_API_KEY` | — | Groq API key for the AI analytics assistant |
+| `AI_MODEL` | openai/gpt-oss-120b | Groq model used by the AI assistant |
 | `LOG_LEVEL` | info | Log level |
+| `PRETTY_LOGS` | false | Enable pretty console logging |
+
+> **Note:** `docker-compose.yml` maps PostgreSQL to host port `5433` and Redis to `6380`, so set `DB_PORT=5433` and `REDIS_PORT=6380` when using it.
 
 ---
 
@@ -404,13 +471,20 @@ Every check response includes these headers:
 ```bash
 bun install              # Install dependencies
 bun run dev:admin        # Start admin API (hot-reload)
+bun run start:admin      # Run migrations and start admin API
 bun run dev:traffic      # Start traffic service (hot-reload)
+bun run start:traffic    # Start traffic service
 bun run dev:consumers    # Start BullMQ worker (hot-reload)
 bun run db:generate      # Generate migration from schema diff
 bun run db:migrate       # Apply pending migrations
 bun run db:push          # Push schema directly (dev only)
 bun run db:studio        # Drizzle Studio GUI
-bun run embed:lua        # Embed Lua scripts into TS bundle
+bun run db:seed          # Seed the database
+bun run db:seed:clean    # Clean and reseed the database
+bun run typecheck        # Run TypeScript type checking
+bun run test             # Run tests in watch mode
+bun run test:run         # Run tests once
+bun run test:coverage    # Run tests with coverage
 ```
 
 ---
